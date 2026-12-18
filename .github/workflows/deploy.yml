@@ -1,0 +1,29 @@
+name: Deploy
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+    steps:
+      - name: Build site
+        env:
+          PASS_B64: ${{ secrets.PASS_B64 }}
+          PASS_PATH: ${{ secrets.PASS_PATH }}
+        run: |
+          mkdir -p "site/$PASS_PATH"
+          printf '%s' "$PASS_B64" | base64 -d > "site/$PASS_PATH/surprise.pkpass"
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+          retention-days: 1
+      - id: deployment
+        uses: actions/deploy-pages@v5
