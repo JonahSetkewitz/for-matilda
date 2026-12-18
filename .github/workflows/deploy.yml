@@ -1,10 +1,13 @@
 name: Deploy
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
 permissions:
   contents: read
   pages: write
   id-token: write
+  actions: write
 concurrency:
   group: pages
   cancel-in-progress: false
@@ -14,16 +17,32 @@ jobs:
     environment:
       name: github-pages
     steps:
-      - name: Build site
+      - uses: actions/checkout@v5
+      - name: Unpack site
         env:
-          PASS_B64: ${{ secrets.PASS_B64 }}
-          PASS_PATH: ${{ secrets.PASS_PATH }}
+          SITE_KEY: ${{ secrets.SITE_KEY }}
+          SUBMIT_TOKEN: ${{ secrets.SUBMIT_TOKEN }}
         run: |
-          mkdir -p "site/$PASS_PATH"
-          printf '%s' "$PASS_B64" | base64 -d > "site/$PASS_PATH/surprise.pkpass"
+          mkdir site
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:SITE_KEY -in site.tgz.enc | tar xz -C site
+          for d in site/*/; do echo "::add-mask::$(basename "$d")"; done
+          if [ -n "$SUBMIT_TOKEN" ]; then
+            grep -rl "__SUBMIT_TOKEN__" site | while read -r f; do sed -i "s|__SUBMIT_TOKEN__|${SUBMIT_TOKEN}|g" "$f"; done
+            echo "survey token: set"
+          else
+            echo "survey token: not set yet"
+          fi
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site
           retention-days: 1
       - id: deployment
         uses: actions/deploy-pages@v5
+      - name: Remove build artifact
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for id in $(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" --jq '.artifacts[].id'); do
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"
+          done
